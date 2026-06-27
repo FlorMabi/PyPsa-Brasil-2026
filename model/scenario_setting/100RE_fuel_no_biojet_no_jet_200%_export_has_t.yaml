@@ -1,0 +1,210 @@
+
+#__version__ = '0.1.0'
+#__maintainer__ = 'Ying Deng 19.06.2022'
+#__authors__ = 'Ying Deng'
+#__credits__ = 'Ying Deng'
+#__email__ = 'Ying.Deng@dlr.de'
+#__date__ = '19.06.2022'
+#__status__ = 'dev'  # options are: dev, test, prod
+#__copyright__ = 'DLR'
+
+
+# ---- Setting of model run ----
+model:
+  name: 100RE_fuel_no_biojet_no_jet_200%_export_has_t # 1) output folder name for the scenarios; 2) determine the carbon target -> see prepare_model_input.py/prepare_carbon_target(parameter); 3) output filename after solving the network -> "name.nc"
+  base_year: 2019 # the data for this year should be provided in the input folder
+  scenario_year: 2050 # determine the techno-economic cost in data.csv: year = scenario
+  srid: 4087  # the Spatial Reference System Identifier
+run:
+  pyomo: false # if false, ['cbc', 'gurobi', 'glpk', 'cplex', 'xpress'] should be installed; ture, change the solver_name to gurobi_direct when install gurobi through anaconda
+  keep_files: true
+  solver_name: gurobi
+  solver_options: # gurobi solver option
+    threads: 4
+    method: 2 # 3-non-deterministic concurrent, run dual simplex, barrier, and sometimes primal simplex algorithm; -1=automatic, 0=primal simplex, 1=dual simplex, 2=barrier, 3=concurrent, 4=deterministic concurrent, 5=deterministic concurrent simplex
+    BarConvTol: 1e-05
+    FeasibilityTol: 1e-06
+    BarHomogeneous: 1 # setting it to 1 forces it on. The homogeneous algorithm is useful for recognizing infeasibility or unboundedness.
+    AggFill: 0 # Pre-solve aggregation fill level: Larger values generally lead to pre-solved models with fewer rows and columns, but with more constraint matrix non-zeros
+    PreDual: 0 # Controls pre-solve model dualization: depending on the structure of the model, solving the dual can reduce overall solution time. default -1: use heuristic to decide; set 2: employ a more expensive heuristic forms pre-solved primal and dual model and heuristically chooses one of them
+    crossover: 0 # 0: = Disabled(First push, second push, cleanup)
+    NumericFocus: 2 #the degree the code attempts to detect and manage numerical issue, default 0 -automatic choice, slight preference for speed; set 1,2,3 focus towards being more careful in numerical computation and spend more time
+    #ResultFile: model_results_wo_fuel_8760.ilp  # .ilp write an ILP file to print the IIS
+    GURO_PAR_BARDENSETHRESH: 200  # set the dense column threshold, https://support.gurobi.com/hc/en-us/community/posts/360056246291-Barrier-Inflated-problem-iterates-and-solves-much-faster
+    LogFile: gurobi.log  # log the output in console
+
+# ---- Input file: User should adapt own value here ----
+input_filepath:
+  # general
+  node_path: node_epsg4087.shp
+  cost_path: cost_2050.xlsx
+  # power part
+  on_wind_path: EnDAT_on_wind_installable_capacity.csv
+  on_wind_p_max_pu_path: EnDAT_on_wind_per_unit_generation_weather_year_2019.csv
+  off_wind_path: EnDAT_off_wind_installable_capacity.csv #'' -> not consider the offshore wind
+  off_wind_p_max_pu_path: EnDAT_off_wind_per_unit_generation_weather_year_2019.csv #''
+  solar_pv_path: EnDAT_solar_pv_installable_capacity.csv
+  solar_pv_p_max_pu_path: EnDAT_solar_pv_per_unit_generation_weather_year_2019.csv
+  biomass_path: biomass_geographic_potential_reference_year_2019.csv
+  inflow_path: ONS_state_inflow_distribute_by_hydropower_plants_operation+planning_reference_year_2019.csv
+  power_plant: ANEEL_powerplants_per_state_per_type_reference_year_2019.csv  # the existing/planing power plant infrastructure which includes all types
+  elec_load_path: Hourly_sectoral_electricity_demand_per_state_2019.csv
+  elec_imp_exp_path: international_transmission_RS-URU_RS-ARG_2012-2020_hourly.csv
+  battery_bus: all # default is '', not consider storage; all, assume that allows battery storage at all nodes; ["AC","RJ"], allow batter at bus given, Note: the list value are the bus name
+  grid_path: EPEWebmap_equivalent_grid_aggregate_by_state_only_operation.csv
+  electricity_scenario_path: Energy_demand_scenarios_by_sector_by_energy_carrier.csv
+  hydro_storage_capacity: ONS_2019_historical_storage_capacity_at_region.csv
+
+  # fuel part
+  fuel_load_path: Daily_fuel_demand_per_state_2019.csv
+  biokerosene_price_path: Biokerosene_price_at_state_2030_at_quantile_[$perTon].csv
+  jet_price_path: ANP_monthly_kerosene_price_by_state_2019_[R$perLiter].csv
+
+fuel_balance: True # if the fuel demand and supply will be included in the model
+conventional_tech: [] # ['gas', 'nuclear']  # 'gas', 'coal', 'nuclear', 'oil' -> this is the "type" available in power_plant dataset provided
+battery_bus: all # default is '', not consider storage; all, assume that allows battery storage at all nodes; ["AC","RJ"], allow batter at bus given, Note: the list value are the bus name
+e_kerosene_bus: all
+electricity_consumption_scenario: COPPE_lowBECCS # 'COPPE_2Deg2030', 'COPPE_BAU', 'COPPE_lowBECCS', 'PNE2050_ECS', 'PNE2050_SS'; details see TODO <add REF of data paper>
+kerosene_consumption_scenario: ANAC
+kerosene_tank: True  # True/ False; True: where the e-kerosene is produced, the production can be stored locally; False: the production can be consumed instantly
+
+# ---- scenario setting ----
+biokerosene_quantile: 0.5  # [0.1, 0.25, 0.5, 0.75, 0.9]
+co2_price: 160  # if zero, no price. Have to decide between co2_price or carbon_limit_share
+carbon_limit_share: 0  # if zero, no limit. value between 0~1. The total of aviation industry is 13138911.7 tonnes, only conventional jet emits co2,
+fix_biojet_share: 0 # 0 <= value < 1 OR null (no fix share); note: if not None,  0 <=fix_biojet_share + fix_jet_share <= 1
+fix_jet_share: 0  # 0 <= value < 1 OR null (no fix share)
+fuel_demand_multiplier: 3  # int (>=1), the multiplier of the ANAC scenario; 3 -> 200% additional for export
+
+# ---- update expansion parameter ----
+expansion:
+  line:
+    extendable: True
+    expansion_factor: inf  # compare to today's value, expansion_factor * p_nom * length OR expansion_factor * p_nom* capital_cost
+    type: length  # length OR capital_cost; length -> line volume expansion limit; capital_cost -> expansion cost limit
+    new_hvdc: ''  # ['SP', 'RN']
+  battery:
+    extendable: True  # default True for scenario run
+    expansion_value: inf  #  absolute value
+  oil:
+    extendable: False
+    expansion_factor: 1
+  gas:
+    extendable: False
+    expansion_factor: 1
+  coal:
+    extendable: False
+    expansion_factor: 1
+  nuclear:
+    extendable: False
+    expansion_factor: 1
+  on_wind:
+    extendable: True
+  off_wind:
+    extendable: True
+  solar_pv:
+    extendable: True
+  hydro:
+    extendable: True   # False-> assumptions: hydropower plants expansion is not allowed
+    expansion_factor: 1  # if not 1, p_nom_max = p_nom * expansion_factor; if 1 and extendable=True, p_nom_max is used
+  biomass:
+    extendable: True
+    expansion_factor: 1
+
+
+# ---- Default techno-economic parameters to fill the missing values in cost_XXXX.xlsx ----
+default_parameter:  # default techno-economic parameter if the parameter is missing in the cost.xlsx
+  co2_emission: 0
+  FOM: 0
+  VOM: 0
+  efficiency: 1
+  fuel: 0
+  investment: 0
+  lifetime: 25
+
+# ---- Plotting: color and nice name ----
+tech_color:
+  "gas": "#23c9ff"
+  "coal": "#804F2E"
+  "oil": "#262626"
+  "nuclear": "#f26df9"
+
+  "ac": "#14213d"
+  "hvdc": "#fca311"
+  "import_export": "#f09d51"
+  "load": "#bf4342"
+  "electric": "#bf4342"
+
+  "hydro": "#00b4d8"  # note this is different from the Data repo
+  "biomass": "#7ae582"
+  "battery": "#b3afa4"
+
+  "fuel": "#9c6644"
+  "ptj": "#6fffe9"
+  "jet": "#202020"
+  "biojet": "#20bf55"
+  "co2": "#123456"
+  "fuel_export": "#c0b9dd"
+  "e_flight": "#ffcad4"
+  "h2_flight": "#ffcad4"
+  "truck": "#9d8189"
+  "ship": "#d8e2dc"
+  "railway": "#f4acb7"
+  "tank": "#9d8189"
+
+  # used in data processing script
+  "solar_pv": "#ffee33"
+  "small_hydro": "#00b4d8" # Note: in the model, all regarded as reservoir using color of hydro - "#0077b6"
+  "mini_hydro": "#90e0ef"  # Note: in the model, all regarded as reservoir using color of hydro - "#0077b6"
+  "wave": "#ade8f4"
+  "thermal": "#650a0b"
+  "on_wind": "#788bff"
+  "off_wind": "#5465ff"
+
+  # slack
+  "slack": "#7209b7"
+  "PHS": "#90e0ef"
+
+nice_name:
+  # conventional power plants
+  gas: "Gas thermal" # no technology info about the OCGT or CCGT; few insight: http://globalenergyobservatory.org/list.php?db=PowerPlants&type=Gas
+  coal: "Coal thermal"
+  oil: "Oil thermal"
+  nuclear: "Nuclear"
+
+  ac: "Lines (AC)"
+  hvdc: "Lines (HVDC)"
+  import_export: "Internation electricity exchange"
+  load: "Electricity demand"
+  electric: "Electricity"
+
+  hydro: "Hydropower"  # note: this different from Data repo
+  small_hydro: "Small hydropower"
+  biomass: "Biomass thermal"
+  battery: "Battery storage"
+
+  fuel: "Kerosene demand"
+  ptj: "E-kerosene"
+  jet: "Conventional kerosene"
+  biojet: "Biokerosene"
+  co2: "Carbon dioxide"
+  fuel_export: "Kerosene international export"
+  e_flight: "Electric flight"
+  h2_flight: "Hydrogen flight"
+  truck: "Kerosene transportation by truck"
+  ship: "Kerosene transportation by ship"
+  railway: "Kerosene transportation by railway"
+  tank: "Kerosene tank"
+
+  # used in data processing script
+  "solar_pv": "Photovoltaic"
+  "mini_hydro": "Mini hydropower"
+  "wave": "Wave"
+  "thermal": "Thermal plants (fossil + biomass)"
+  "on_wind": "Onshore wind"
+  "off_wind": "Offshore wind"
+
+  # slack
+  "slack": "Slack bus (PyPSA model)"
+  "PHS": "Pumped hydro storage"
+
